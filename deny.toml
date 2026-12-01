@@ -8,14 +8,11 @@ all-features = true
 version = 2
 yanked = "deny"
 ignore = [
-  # Ataque Marvin (canal lateral de tiempo) en `rsa`, sin corrección publicada. Lo arrastra el
-  # backend RustCrypto de jsonwebtoken; Taut solo firma y verifica con EdDSA (Ed25519) y nunca
-  # construye una clave RSA, así que el código vulnerable no se ejecuta.
-  { id = "RUSTSEC-2023-0071", reason = "rsa via jsonwebtoken rust_crypto; Taut only uses EdDSA" },
-  # Tiempo no constante en `crypto-bigint` 0.5, que arrastran `p256` y `p384` (ECDSA) desde el
-  # mismo backend de jsonwebtoken; la corrección (0.7.6) no es compatible con esa cadena. Taut
-  # nunca firma con ECDSA y el verificador rechaza todo token que no sea EdDSA.
-  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint via jsonwebtoken p256/p384; Taut only uses EdDSA" },
+  # (2026-12-01) `chrono` quedó sin mantenimiento y el aviso no tiene versión corregida. No es un
+  # fallo de seguridad sino un aviso informativo. Taut lo usa directamente en casi todos los
+  # crates y además lo exige `sqlx` para los `timestamptz`, así que sacarlo es migrar todo el
+  # workspace a `jiff` o `time` (y la integración de sqlx); se hará en un PR propio.
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fix; used workspace-wide and by sqlx, migration tracked separately" },
 ]
 
 [licenses]
