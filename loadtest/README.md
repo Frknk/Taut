@@ -63,6 +63,10 @@ de incidentes cada 30 s y las métricas cada 60 s). Está hecho para la VPS de l
 Los logins envían el token falso de Turnstile (`CAPTCHA_TOKEN`): en local auth lo ignora y en la
 VPS `mixta` pone a auth con la clave de prueba de Cloudflare mientras corre y la devuelve al
 terminar (a mano: `loadtest/vps-demo.sh captcha prueba` y `captcha real`).
+taut.lat está detrás del proxy de Cloudflare ([ADR 0015](../docs/adr/0015-cloudflare-proxy.md)), así
+que `vps-demo.sh` resuelve el dominio a la IP de la VPS dentro del contenedor de k6 (`ORIGIN_IP`,
+por defecto 137.131.161.157): mide el origen, como antes, y Cloudflare no confunde la ráfaga con un
+ataque. `ORIGIN_IP= loadtest/vps-demo.sh …` hace pasar la prueba por Cloudflare.
 Como k6 no tiene caché HTTP, cada visita nueva descarga todos los archivos que precarga el HTML;
 los trozos que la app importa después no se piden, así que ese tráfico es un mínimo.
 

@@ -34,3 +34,4 @@ después, y no se edita para cambiarla: una decisión nueva reemplaza a la anter
 | 0012 | [Planes free, pro y business sin facturación](0012-planes-de-prototipo.md) | Aceptado | 2026-10-19 |
 | 0013 | [Captcha con Cloudflare Turnstile en registro, login y recuperación](0013-captcha-cloudflare-turnstile.md) | Aceptado | 2026-10-27 |
 | 0014 | [Correo de producción con OCI Email Delivery](0014-correo-oci-email-delivery.md) | Aceptado | 2026-10-27 |
+| 0015 | [Cloudflare como proxy delante de la VPS](0015-cloudflare-proxy.md) | Aceptado | 2026-12-01 |

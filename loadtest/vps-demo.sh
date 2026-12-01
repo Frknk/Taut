@@ -24,6 +24,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET="${TARGET:-https://taut.lat}"
+# Cloudflare va delante de taut.lat (docs/adr/0015-cloudflare-proxy.md). k6 mide la VPS y no el
+# borde: dentro de su contenedor el dominio resuelve a esta IP de origen, con el mismo
+# certificado. ORIGIN_IP= (vacía) hace pasar la prueba por Cloudflare.
+ORIGIN_IP="${ORIGIN_IP-137.131.161.157}"
 RATE="${RATE:-50}"
 DURATION="${DURATION:-3m}"
 SPIKE_BASE="${SPIKE_BASE:-5}"
@@ -83,6 +87,26 @@ EOF
   docker compose -f compose.yaml -f "$OBS_DIR/override.yml" --profile obs \
     up -d --no-deps prometheus grafana >/dev/null
   echo "Grafana: http://localhost:3000 (tableros «Taut: servicios» y «k6»)"
+}
+
+# Fija el host de TARGET a ORIGIN_IP en el contenedor de k6 (extra_hosts), para todos los
+# `docker compose` que siguen, incluido el de `just loadtest`.
+origin() {
+  if [ -z "$ORIGIN_IP" ]; then
+    echo "destino: $TARGET a través de Cloudflare"
+    return
+  fi
+  local host="${TARGET#*://}"
+  host="${host%%[/:]*}"
+  mkdir -p "$OBS_DIR"
+  cat > "$OBS_DIR/k6-origin.yml" <<EOF
+services:
+  k6:
+    extra_hosts:
+      - "$host:$ORIGIN_IP"
+EOF
+  export COMPOSE_FILE="compose.yaml:$OBS_DIR/k6-origin.yml"
+  echo "destino: $TARGET directo a la VPS ($host → $ORIGIN_IP, sin Cloudflare)"
 }
 
 # El servicio k6 de compose fija STATUS_URL, API_URL y AUTH_URL al stack local: hay que
@@ -200,6 +224,7 @@ curl -fs -o /dev/null --max-time 10 "$TARGET/s/lt-s-01" \
   || { echo "$TARGET/s/lt-s-01 no responde: ¿falta la semilla en la VPS?" >&2; exit 1; }
 tunnel
 observability
+origin
 
 case "$1" in
   preparar) echo "Listo: elige el testid en Grafana cuando corras una prueba" ;;
