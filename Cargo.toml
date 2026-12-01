@@ -67,8 +67,8 @@ metrics-exporter-prometheus = { version = "0.18", default-features = false }
 
 # Identidad: JWT EdDSA, Argon2id, cookies. jsonwebtoken con el backend de RustCrypto (puro Rust,
 # usa ed25519-dalek), nunca el de aws-lc.
-jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto", "use_pem"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize", "pem"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize", "pem"] }
 argon2 = "0.6"
 sha2 = "0.11"
 # Firma HMAC-SHA256 de los webhooks salientes (misma versión de digest que sha2).
