@@ -1,0 +1,88 @@
+{
+	servers {
+		# Cloudflare va delante (proxy, ADR 0015). Rangos de https://www.cloudflare.com/ips-v4 y
+		# /ips-v6 (2026-12-01); solo de ellos se acepta CF-Connecting-IP como IP del cliente.
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+# X-Forwarded-For con un solo valor, la IP real: los servicios toman la primera entrada y no
+# debe poder elegirla el cliente.
+(upstream) {
+	header_up X-Forwarded-For {client_ip}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	handle /v1/auth/* {
+		reverse_proxy auth:8080 {
+			import upstream
+		}
+	}
+	handle /.well-known/jwks.json {
+		reverse_proxy auth:8080 {
+			import upstream
+		}
+	}
+	handle /v1/* {
+		reverse_proxy api:8080 {
+			import upstream
+		}
+	}
+	handle /h/* {
+		reverse_proxy api:8080 {
+			import upstream
+		}
+	}
+	handle /s/* {
+		reverse_proxy status-bff:8080 {
+			import upstream
+		}
+	}
+
+	# Panel: SPA estática, toda ruta desconocida cae en index.html.
+	handle {
+		root * /srv/web
+		@immutable path /_app/immutable/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Métricas de los 7 servicios, solo en 127.0.0.1 de vps-edge (se leen por túnel SSH).
+# api, auth y status-bff son locales; los 4 workers se consultan en el nodo Data por la VCN.
+:9100 {
+	@local path_regexp svc ^/(api|auth|status-bff)$
+	handle @local {
+		rewrite * /metrics
+		reverse_proxy {re.svc.1}:8080
+	}
+	handle /scheduler {
+		rewrite * /metrics
+		reverse_proxy {$DATA_PRIVATE_IP}:9101
+	}
+	handle /checker {
+		rewrite * /metrics
+		reverse_proxy {$DATA_PRIVATE_IP}:9102
+	}
+	handle /incidents {
+		rewrite * /metrics
+		reverse_proxy {$DATA_PRIVATE_IP}:9103
+	}
+	handle /notifier {
+		rewrite * /metrics
+		reverse_proxy {$DATA_PRIVATE_IP}:9104
+	}
+	respond 404
+}

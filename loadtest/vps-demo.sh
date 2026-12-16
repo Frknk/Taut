@@ -18,16 +18,22 @@
 # La mixta se ajusta con SCALES=0.5,1,2,3, STEP_MIXED=180 (segundos por escalón) y el resto de variables de mixed.js
 # (VIEWERS, PANEL_USERS…), que pasan por MIXED_ARGS: MIXED_ARGS="-e VIEWERS=500".
 #
-# Requisitos: `ssh vps` configurado, Docker (OrbStack) corriendo y la semilla lt-s-01…05 cargada
-# en la VPS. Grafana queda en http://localhost:3000 (filtra por el testid que imprime al final).
+# Requisitos: `ssh vps-edge` y `ssh vps-data` (o `VPS_EDGE=vps VPS_DATA=vps` para 1 sola VPS),
+# Docker (OrbStack) corriendo y la semilla lt-s-01…05 cargada en PostgreSQL. Grafana queda en
+# http://localhost:3000 (filtra por el testid que imprime al final).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET="${TARGET:-https://taut.lat}"
+# Despliegue en 2 nodos (docs/adr/0016-separacion-en-dos-vps-oci.md): vps-edge sirve Caddy,
+# api, auth, status-bff, Redis y el proxy de métricas (:9100); vps-data (dbf) corre PostgreSQL,
+# NATS y los workers. Para apuntar a una sola VPS: VPS_EDGE=vps VPS_DATA=vps.
+VPS_EDGE="${VPS_EDGE:-vps-edge}"
+VPS_DATA="${VPS_DATA:-vps-data}"
 # Cloudflare va delante de taut.lat (docs/adr/0015-cloudflare-proxy.md). k6 mide la VPS y no el
 # borde: dentro de su contenedor el dominio resuelve a esta IP de origen, con el mismo
 # certificado. ORIGIN_IP= (vacía) hace pasar la prueba por Cloudflare.
-ORIGIN_IP="${ORIGIN_IP-137.131.161.157}"
+ORIGIN_IP="${ORIGIN_IP-163.176.59.207}"
 RATE="${RATE:-50}"
 DURATION="${DURATION:-3m}"
 SPIKE_BASE="${SPIKE_BASE:-5}"
@@ -55,11 +61,11 @@ tunnel() {
     echo "túnel de métricas: ya activo"
     return
   fi
-  echo "túnel de métricas: abriendo"
+  echo "túnel de métricas: abriendo hacia $VPS_EDGE"
   ssh -f -N -o ServerAliveInterval=15 -o ExitOnForwardFailure=yes \
-    -L 127.0.0.1:9100:127.0.0.1:9100 vps
+    -L 127.0.0.1:9100:127.0.0.1:9100 "$VPS_EDGE"
   curl -fs -o /dev/null --max-time 5 http://127.0.0.1:9100/status-bff \
-    || { echo "el túnel no responde: ¿está arriba Caddy en la VPS?" >&2; exit 1; }
+    || { echo "el túnel no responde: ¿está arriba Caddy en $VPS_EDGE?" >&2; exit 1; }
 }
 
 # Prometheus y Grafana locales apuntando a la VPS en vez de al stack local.
@@ -138,11 +144,11 @@ cache() {
   [[ "$ttl" =~ ^[0-9]+$ ]] || usage
   local out
   # shellcheck disable=SC2029 # $ttl ya se validó: se expande a propósito en el Mac.
-  if ! out=$(ssh vps "cd /opt/taut && STATUS_CACHE_TTL=$ttl docker compose up -d --wait status-bff" 2>&1); then
+  if ! out=$(ssh "$VPS_EDGE" "cd /opt/taut && STATUS_CACHE_TTL=$ttl docker compose up -d --wait status-bff" 2>&1); then
     echo "$out" >&2
     exit 1
   fi
-  echo "caché de status-bff en la VPS: ${ttl} s ($([ "$ttl" -eq 0 ] && echo apagada || echo encendida))"
+  echo "caché de status-bff en $VPS_EDGE: ${ttl} s ($([ "$ttl" -eq 0 ] && echo apagada || echo encendida))"
 }
 
 # Clave de Turnstile de auth en la VPS. Los logins de k6 no pueden resolver el captcha: `prueba`
@@ -159,16 +165,16 @@ captcha() {
   esac
   local out
   # shellcheck disable=SC2029 # $secret es la clave pública de prueba de Cloudflare o vacía.
-  if ! out=$(ssh vps "cd /opt/taut && TURNSTILE_TEST_SECRET=$secret docker compose up -d --wait auth" 2>&1); then
+  if ! out=$(ssh "$VPS_EDGE" "cd /opt/taut && TURNSTILE_TEST_SECRET=$secret docker compose up -d --wait auth" 2>&1); then
     echo "$out" >&2
     exit 1
   fi
-  echo "captcha de auth en la VPS: clave $1"
+  echo "captcha de auth en $VPS_EDGE: clave $1"
 }
 
-# psql en el contenedor de postgres de la VPS, leyendo el SQL por la entrada estándar.
+# psql en el contenedor de postgres del nodo de datos, leyendo el SQL por la entrada estándar.
 vps_psql() {
-  ssh vps "cd /opt/taut && docker compose exec -T postgres psql -U taut -d taut -q -v ON_ERROR_STOP=1 $*"
+  ssh "$VPS_DATA" "cd /opt/taut && docker compose exec -T postgres psql -U taut -d taut -q -v ON_ERROR_STOP=1 $*"
 }
 
 mixta_sembrar() {
@@ -185,13 +191,25 @@ mixta_limpiar() {
 }
 
 # CPU y memoria de cada contenedor cada 10 s mientras corre la prueba: Prometheus no tiene
-# métricas del host de la VPS.
+# métricas del host de las VPS. Cuando hay 2 nodos muestrea ambos con prefijo [edge] y [data].
+STATS_PIDS=()
+stop_stats() {
+  for pid in "${STATS_PIDS[@]:-}"; do
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  done
+}
 sample_stats() {
   local out="$1"
-  ssh vps 'while :; do date -u +%FT%TZ; docker stats --no-stream --format "{{.Name}} {{.CPUPerc}} {{.MemUsage}}"; sleep 10; done' \
-    > "$out" 2>&1 &
-  STATS_PID=$!
-  trap 'kill "$STATS_PID" 2>/dev/null || true' EXIT
+  : > "$out"
+  ssh "$VPS_EDGE" 'while :; do ts=$(date -u +%FT%TZ); docker stats --no-stream --format "{{.Name}} {{.CPUPerc}} {{.MemUsage}}" | sed "s/^/[edge] $ts /"; sleep 10; done' \
+    >> "$out" 2>&1 &
+  STATS_PIDS+=("$!")
+  if [ "$VPS_DATA" != "$VPS_EDGE" ]; then
+    ssh "$VPS_DATA" 'while :; do ts=$(date -u +%FT%TZ); docker stats --no-stream --format "{{.Name}} {{.CPUPerc}} {{.MemUsage}}" | sed "s/^/[data] $ts /"; sleep 10; done' \
+      >> "$out" 2>&1 &
+    STATS_PIDS+=("$!")
+  fi
+  trap 'stop_stats' EXIT
 }
 
 mixta() {
@@ -202,7 +220,7 @@ mixta() {
   sample_stats "$stats"
   # La mixta hace logins: auth acepta el token de k6 mientras dura y vuelve a la clave real al salir.
   captcha prueba
-  trap 'kill "$STATS_PID" 2>/dev/null || true; captcha real' EXIT
+  trap 'stop_stats; captcha real' EXIT
   # shellcheck disable=SC2086 # MIXED_ARGS lleva varias opciones de k6 a propósito.
   LT_STATUS_TENANTS=5 LT_STATUS_MONITORS=5 just loadtest mixed \
     -e STATUS_URL="$TARGET" -e API_URL="$TARGET" -e AUTH_URL="$TARGET" \

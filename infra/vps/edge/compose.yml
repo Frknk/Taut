@@ -1,0 +1,122 @@
+# Nodo Edge / Web de Taut (VM.Standard.E2.1.Micro, 1 GB RAM).
+# Corre Caddy (TLS + SPA + proxy + métricas :9100), Redis local y los servicios HTTP
+# (api, auth, status-bff). PostgreSQL, NATS y los workers viven en el nodo Data (DATA_PRIVATE_IP).
+# Secretos y direcciones en .env (nunca versionado; ver .env.example).
+name: taut
+
+x-edge-env: &edge-env
+  TAUT_APP__ENV: prod
+  TAUT_HTTP__ADDR: 0.0.0.0:8080
+  TAUT_HTTP__CORS_ORIGINS: https://${DOMAIN}
+  TAUT_HTTP__TRUST_PROXY: "true"
+  TAUT_APP__PANEL_URL: https://${DOMAIN}
+  TAUT_TELEMETRY__LOG_FORMAT: json
+  TAUT_CHECKS__ALLOW_PRIVATE_TARGETS: "false"
+  TAUT_AUTH__URL: http://auth:8080
+  TAUT_AUTH__SIGNING_KEY: ${AUTH_SIGNING_KEY:?}
+  TAUT_AUTH__TOTP_KEY: ${AUTH_TOTP_KEY:?}
+  DATABASE_URL: postgres://taut:${POSTGRES_PASSWORD:?}@${DATA_PRIVATE_IP:?}:5432/taut
+  REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+  NATS_URL: nats://${DATA_PRIVATE_IP:?}:4222
+  RUST_LOG: info
+
+x-svc: &svc
+  restart: unless-stopped
+  environment: *edge-env
+  networks: [edge]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 48mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --requirepass
+      - ${REDIS_PASSWORD:?}
+    # Expuesto solo en la IP privada de la VCN para el lock del scheduler; firewall.sh limita
+    # el puerto 6379 exclusivamente a DATA_PRIVATE_IP/32.
+    ports: ["${EDGE_PRIVATE_IP:?}:6379:6379"]
+    mem_limit: 64m
+    networks: [edge]
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+
+  api:
+    <<: *svc
+    image: ghcr.io/frknk/taut-api:${TAG:-main}
+    environment:
+      <<: *edge-env
+      TAUT_DATABASE__MAX_CONNECTIONS: "6"
+    mem_limit: 96m
+    depends_on:
+      redis: { condition: service_healthy }
+
+  auth:
+    <<: *svc
+    image: ghcr.io/frknk/taut-auth:${TAG:-main}
+    environment:
+      <<: *edge-env
+      TAUT_DATABASE__MIGRATE_ON_START: "false"
+      TAUT_DATABASE__MAX_CONNECTIONS: "4"
+      TAUT_AUTH__MAX_CONCURRENT_HASHES: ${AUTH_MAX_CONCURRENT_HASHES:-2}
+      # Captcha de registro, login y recuperación (ADR 0013). TURNSTILE_TEST_SECRET la pone
+      # loadtest/vps-demo.sh captcha prueba (clave de prueba de Cloudflare) para que k6 pueda entrar.
+      TAUT_AUTH__TURNSTILE_SECRET: ${TURNSTILE_TEST_SECRET:-${TURNSTILE_SECRET:?}}
+    mem_limit: 128m
+    depends_on:
+      redis: { condition: service_healthy }
+      api: { condition: service_started }
+
+  status-bff:
+    <<: *svc
+    image: ghcr.io/frknk/taut-status-bff:${STATUS_BFF_TAG:-${TAG:-main}}
+    environment:
+      <<: *edge-env
+      TAUT_DATABASE__MAX_CONNECTIONS: "4"
+      TAUT_STATUS__CACHE_TTL_SECS: ${STATUS_CACHE_TTL:-30}
+    mem_limit: 96m
+    depends_on:
+      redis: { condition: service_healthy }
+      api: { condition: service_started }
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      DATA_PRIVATE_IP: ${DATA_PRIVATE_IP:?}
+      GOMEMLIMIT: ${CADDY_GOMEMLIMIT:-200MiB}
+    ports: ["80:80", "443:443", "443:443/udp", "127.0.0.1:9100:9100"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/web:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: ${CADDY_MEM_LIMIT:-256m}
+    networks: [edge]
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  # Red bridge estándar: los servicios necesitan rutear hacia DATA_PRIVATE_IP en la VCN.
+  edge:

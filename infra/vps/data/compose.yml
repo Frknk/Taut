@@ -1,0 +1,125 @@
+# Nodo Data + Workers de Taut (VM.Standard.E2.1.Micro, 1 GB RAM).
+# Corre PostgreSQL/TimescaleDB, NATS JetStream y los workers (scheduler, checker, incidents,
+# notifier). Mantiene `name: taut` para reutilizar los volúmenes postgres-data y nats-data.
+# Secretos y direcciones en .env (nunca versionado; ver .env.example).
+name: taut
+
+x-data-env: &data-env
+  TAUT_APP__ENV: prod
+  TAUT_HTTP__ADDR: 0.0.0.0:8080
+  TAUT_APP__PANEL_URL: https://${DOMAIN}
+  TAUT_TELEMETRY__LOG_FORMAT: json
+  TAUT_CHECKS__ALLOW_PRIVATE_TARGETS: "false"
+  TAUT_CHECKS__REGION: ${CHECKS_REGION:-oci-scl}
+  TAUT_CHECKS__CONCURRENCY: ${CHECKS_CONCURRENCY:-50}
+  TAUT_DATABASE__MAX_CONNECTIONS: "4"
+  TAUT_DATABASE__MIGRATE_ON_START: "false"
+  # Correo por OCI Email Delivery (ADR 0014): credenciales SMTP y remitente aprobado en .env.
+  TAUT_NOTIFIER__SMTP_URL: ${SMTP_URL:?}
+  TAUT_NOTIFIER__EMAIL_FROM: ${EMAIL_FROM:?}
+  DATABASE_URL: postgres://taut:${POSTGRES_PASSWORD:?}@postgres:5432/taut
+  REDIS_URL: redis://:${REDIS_PASSWORD:?}@${EDGE_PRIVATE_IP:?}:6379
+  NATS_URL: nats://nats:4222
+  RUST_LOG: info
+
+x-svc: &svc
+  restart: unless-stopped
+  environment: *data-env
+  networks: [vcn]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-deps: &deps
+  postgres: { condition: service_healthy }
+  nats: { condition: service_healthy }
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.26.1-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: taut
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: taut
+      TS_TUNE_MEMORY: 384MB
+      TS_TUNE_NUM_CPUS: "2"
+      TS_TUNE_MAX_CONNS: "60"
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=384MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=60
+    # Expuesto solo en la IP privada de la VCN; firewall.sh limita el 5432 a EDGE_PRIVATE_IP/32.
+    ports: ["${DATA_PRIVATE_IP:?}:5432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    mem_limit: 512m
+    networks: [vcn]
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taut -d taut"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  nats:
+    image: nats:2.11-alpine
+    restart: unless-stopped
+    command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]
+    environment: { GOMEMLIMIT: 72MiB }
+    # Expuesto solo en la IP privada de la VCN; firewall.sh limita el 4222 a EDGE_PRIVATE_IP/32.
+    ports: ["${DATA_PRIVATE_IP:?}:4222:4222"]
+    volumes: [nats-data:/data]
+    mem_limit: 96m
+    networks: [vcn]
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  scheduler:
+    <<: *svc
+    image: ghcr.io/frknk/taut-scheduler:${TAG:-main}
+    # Métricas scrapeadas por Caddy de vps-edge (firewall.sh limita 9101-9104 a EDGE_PRIVATE_IP/32).
+    ports: ["${DATA_PRIVATE_IP:?}:9101:8080"]
+    mem_limit: 64m
+    depends_on: *deps
+
+  checker:
+    <<: *svc
+    image: ghcr.io/frknk/taut-checker:${TAG:-main}
+    ports: ["${DATA_PRIVATE_IP:?}:9102:8080"]
+    mem_limit: 96m
+    depends_on:
+      nats: { condition: service_healthy }
+
+  incidents:
+    <<: *svc
+    image: ghcr.io/frknk/taut-incidents:${TAG:-main}
+    environment:
+      <<: *data-env
+      TAUT_DATABASE__MAX_CONNECTIONS: "6"
+    ports: ["${DATA_PRIVATE_IP:?}:9103:8080"]
+    mem_limit: 64m
+    depends_on: *deps
+
+  notifier:
+    <<: *svc
+    image: ghcr.io/frknk/taut-notifier:${TAG:-main}
+    ports: ["${DATA_PRIVATE_IP:?}:9104:8080"]
+    mem_limit: 64m
+    depends_on: *deps
+
+volumes:
+  postgres-data:
+  nats-data:
+
+networks:
+  vcn:

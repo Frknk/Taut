@@ -30,6 +30,7 @@ en [docs/adr](docs/adr/README.md); léelos antes de proponer cambios de arquitec
 | `compose.yaml`       | postgres (TimescaleDB), redis, nats, mailpit; perfiles `app` (servicios), `obs` (Prometheus, Grafana, postgres-exporter, nats-exporter), `loadtest` (servidor eco) y `k6` |
 | `loadtest/`          | k6: `scenarios/*.js`, `lib/` (config, login, umbrales), `seed/*.sql` (semilla `lt-*` por psql); reportes en `docs/loadtest/` ([ADR 0011](docs/adr/0011-pruebas-de-carga-k6.md)) |
 | `infra/observability`| `prometheus.yml` y provisioning y tableros de Grafana (el de k6 va vendorizado)          |
+| `infra/vps`          | Plantillas de producción en 2 VPS de OCI (`edge/`, `data/`, `firewall.sh`; [ADR 0016](docs/adr/0016-separacion-en-dos-vps-oci.md)) |
 | `.github/workflows`  | `ci.yml` (PR y main) y `build.yml` (imagen a GHCR)                                       |
 
 ## Comandos
