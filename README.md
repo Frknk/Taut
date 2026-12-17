@@ -235,7 +235,11 @@ sandbox:
 
 1. Crea dos precios mensuales recurrentes en **Stripe Dashboard (Test Mode)** para Pro ($19) y
    Business ($49) y coloca `sk_test_...` y ambos `price_...` en `.env` (`TAUT_BILLING__STRIPE_*`).
-2. Reenvía los webhooks locales con Stripe CLI y copia el `whsec_...` que imprime a
+2. En **Settings → Billing → Customer portal** (Test Mode) activa **Customers can switch plans**
+   (*Update subscription*) y agrega los productos Pro y Business; sin eso el portal solo ofrece
+   cancelar o reactivar y no se puede pasar de Pro a Business. Activa también el cambio de
+   prorrateo que prefieras (*Proration*).
+3. Reenvía los webhooks locales con Stripe CLI y copia el `whsec_...` que imprime a
    `TAUT_BILLING__STRIPE_WEBHOOK_SECRET`:
 
 ```bash
