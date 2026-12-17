@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO tenant_subscriptions (tenant_id, stripe_customer_id, status)\n        VALUES ($1, $2, 'incomplete')\n        ON CONFLICT (tenant_id) DO UPDATE\n        SET stripe_customer_id = COALESCE(tenant_subscriptions.stripe_customer_id, EXCLUDED.stripe_customer_id),\n            updated_at = now()\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "774237828ddb22fb68c05b6b5c9e1ff9859596674b3bf7e0d355744ab6f2f4e0"
+}
