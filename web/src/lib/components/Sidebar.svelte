@@ -7,6 +7,7 @@
   import BellIcon from 'phosphor-svelte/lib/BellIcon';
   import BroadcastIcon from 'phosphor-svelte/lib/BroadcastIcon';
   import CaretUpDownIcon from 'phosphor-svelte/lib/CaretUpDownIcon';
+  import CreditCardIcon from 'phosphor-svelte/lib/CreditCardIcon';
   import DesktopIcon from 'phosphor-svelte/lib/DesktopIcon';
   import GearIcon from 'phosphor-svelte/lib/GearIcon';
   import KeyIcon from 'phosphor-svelte/lib/KeyIcon';
@@ -58,6 +59,7 @@
   const organization = $derived([
     { href: resolve('/(app)/settings/members'), label: 'Miembros', icon: UsersIcon },
     { href: resolve('/(app)/settings/tenant'), label: 'Ajustes', icon: GearIcon },
+    { href: resolve('/(app)/settings/billing'), label: 'Facturación', icon: CreditCardIcon },
     ...(selectedTenant.isOwner
       ? [{ href: resolve('/(app)/settings/api-keys'), label: 'API keys', icon: KeyIcon }]
       : []),

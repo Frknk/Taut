@@ -39,6 +39,7 @@ flowchart LR
     web["web/ (SvelteKit SPA)"]
     auth["taut-auth (Ed25519 JWT, 2FA, Sesiones)"]
     api["taut-api (REST CRUD, Cuotas, RLS)"]
+    billing["taut-billing (Stripe Test Mode, Uso)"]
   end
 
   subgraph check["Plano de chequeo"]
@@ -61,6 +62,7 @@ flowchart LR
   browser --> web
   web --> auth
   web --> api
+  web --> billing
   web --> bff
   ext --> api
 
@@ -72,6 +74,10 @@ flowchart LR
   api --> pg
   api --> redis
   api -- "notifications.test" --> bus
+
+  billing -. "JWKS (/.well-known/jwks.json)" .-> auth
+  billing --> pg
+  billing -- "tenants.billing_*" --> bus
 
   sched --> redis
   sched --> pg
@@ -111,8 +117,8 @@ just web     # panel en http://localhost:5173 (en otra terminal)
 ```
 
 Cada servicio expone `/health`, `/ready` y `/metrics` en su puerto: api 8080, scheduler 8081,
-checker 8082, incidents 8083, notifier 8084, status-bff 8085, auth 8086 (los mismos que publica
-`just up-all`). La página de estado pública de un tenant está en
+checker 8082, incidents 8083, notifier 8084, status-bff 8085, auth 8086, billing 8087 (los mismos
+que publica `just up-all`). La página de estado pública de un tenant está en
 http://localhost:5173/status/{slug}. Ningún correo sale de la máquina: Mailpit guarda las alertas
 y los correos de cuenta (confirmación, recuperación) y los muestra en http://localhost:8025; ahí
 está el enlace para confirmar el correo después de registrarse. En producción el correo sale por
@@ -184,6 +190,9 @@ keys, `/v1/tenants` y el tenant les responden `401`/`403`. Revocada, responde `4
 | `POST /v1/alert-channels/{id}/rotate-secret` | Nuevo secreto de firma de un `webhook` (owner + reautenticación); el anterior deja de valer |
 | `GET/POST /h/{token}` · `/h/{token}/fail` | Ping público de un heartbeat (sin cabecera de tenant) |
 | `GET /s/{slug}` (status-bff, :8085)   | JSON público de la página de estado; sin sesión, 30 s en caché |
+| `GET /v1/billing` (billing, :8087)    | Plan activo, cuotas, uso real (`monitors`, `heartbeats`, `api_keys`) y estado de Stripe |
+| `POST /v1/billing/checkout` · `/portal` (billing) | Inicia Stripe Checkout (Free → Pro/Business) o abre el Customer Portal (owner + reautenticación) |
+| `POST /v1/webhooks/stripe` (billing)  | Webhook firmado (`Stripe-Signature`); actualiza el plan y emite correos `tenants.billing_*` |
 
 ```bash
 curl -s localhost:8086/v1/auth/register -H 'content-type: application/json' \
@@ -218,6 +227,21 @@ deduplica por `incident.id` + `event`, porque un reintento llega con otra firma:
 { printf '%s.' "$t"; cat cuerpo.json; } | openssl dgst -sha256 -hmac "$secreto" -r   # = v1
 ```
 
+### Facturación en local (Stripe Test Mode)
+
+Sin credenciales en `.env`, `taut-billing` arranca en modo fallback (muestra el plan y el uso actual
+en **Organización → Facturación**). Para probar Checkout, Customer Portal y webhooks reales en
+sandbox:
+
+1. Crea dos precios mensuales recurrentes en **Stripe Dashboard (Test Mode)** para Pro ($19) y
+   Business ($49) y coloca `sk_test_...` y ambos `price_...` en `.env` (`TAUT_BILLING__STRIPE_*`).
+2. Reenvía los webhooks locales con Stripe CLI y copia el `whsec_...` que imprime a
+   `TAUT_BILLING__STRIPE_WEBHOOK_SECRET`:
+
+```bash
+stripe listen --forward-to localhost:8087/v1/webhooks/stripe
+```
+
 Antes de abrir un PR: `just check` (formato, clippy, oxlint, svelte-check, tests, cargo-deny,
 build del frontend). Es exactamente lo que corre CI.
 
@@ -230,7 +254,7 @@ build del frontend). Es exactamente lo que corre CI.
 | `just down` / `nuke` | Apaga los contenedores; `nuke` borra también los volúmenes                  |
 | `just logs [svc]`    | Sigue los logs de compose                                                   |
 | `just dev`           | Corre `taut-api` con recarga al guardar                                     |
-| `just workers`       | Corre scheduler, checker, incidents, notifier y status-bff juntos           |
+| `just workers`       | Corre auth, scheduler, checker, incidents, notifier, status-bff y billing juntos |
 | `just run svc`       | Corre un servicio en su puerto local (`just run checker`)                   |
 | `just web`           | Servidor de desarrollo del frontend                                         |
 | `just fmt` / `fmt-check` | Formatea (o verifica) Rust y `web/`                                     |
@@ -267,6 +291,7 @@ taut/
 ├── services/
 │   ├── api/         taut-api: tenants, miembros, invitaciones, monitores (/v1) y pings (/h)
 │   ├── auth/        taut-auth: registro, login (con 2FA TOTP), sesiones, reautenticación, JWKS
+│   ├── billing/     taut-billing: pseudo-facturación con Stripe Test Mode (/v1/billing, webhooks)
 │   ├── scheduler/   taut-scheduler: planifica los chequeos (líder por lock en Redis)
 │   ├── checker/     taut-checker: ejecuta HTTP, palabra clave y TCP
 │   ├── incidents/   taut-incidents: guarda resultados, abre y cierra incidentes

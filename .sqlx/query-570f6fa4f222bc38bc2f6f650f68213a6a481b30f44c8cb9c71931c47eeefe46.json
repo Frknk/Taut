@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO tenant_subscriptions (\n            tenant_id, stripe_customer_id, stripe_subscription_id, stripe_price_id,\n            status, cancel_at_period_end, updated_at\n        )\n        VALUES ($1, $2, $3, $4, 'active', false, now())\n        ON CONFLICT (tenant_id) DO UPDATE\n        SET stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, tenant_subscriptions.stripe_customer_id),\n            stripe_subscription_id = COALESCE(EXCLUDED.stripe_subscription_id, tenant_subscriptions.stripe_subscription_id),\n            stripe_price_id = COALESCE(EXCLUDED.stripe_price_id, tenant_subscriptions.stripe_price_id),\n            status = 'active',\n            cancel_at_period_end = false,\n            updated_at = now()\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "570f6fa4f222bc38bc2f6f650f68213a6a481b30f44c8cb9c71931c47eeefe46"
+}

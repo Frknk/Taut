@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, describeError, describeWait } from './api';
+import {
+  ApiError,
+  BILLING_URL,
+  billingRequest,
+  configureAuth,
+  describeError,
+  describeWait,
+} from './api';
 
 describe('describeError', () => {
   it('explains the session and membership codes', () => {
@@ -9,6 +16,9 @@ describe('describeError', () => {
     expect(describeError(new ApiError(403, 'email_unverified', 'x'))).toContain('Confirma');
     expect(describeError(new ApiError(403, 'reauth_required', 'x'))).toContain('contraseña');
     expect(describeError(new ApiError(403, 'captcha_failed', 'x'))).toContain('persona');
+    expect(describeError(new ApiError(403, 'paid_plan_limit_reached', 'x'))).toContain(
+      'cupo máximo',
+    );
     expect(describeError(new ApiError(403, 'forbidden', 'owner role required'))).toContain(
       'owner role required',
     );
@@ -30,5 +40,59 @@ describe('describeWait', () => {
     expect(describeWait(45)).toBe('45 s');
     expect(describeWait(60)).toBe('1 min');
     expect(describeWait(61)).toBe('2 min');
+  });
+});
+
+describe('billingRequest', () => {
+  afterEach(() => {
+    configureAuth(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('calls BILLING_URL with bearer + tenant header and retries after reauth_required', async () => {
+    let token = 'stale-jwt';
+    const reauth = vi.fn(async () => {
+      token = 'fresh-jwt';
+      return true;
+    });
+    configureAuth({
+      getToken: () => token,
+      refresh: async () => false,
+      onSignedOut: () => {},
+      onNotMember: () => {},
+      reauth,
+    });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { code: 'reauth_required', message: 'confirm password' } }),
+          { status: 403, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ url: 'https://checkout.stripe.test/1' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await billingRequest<{ url: string }>('POST', '/v1/billing/checkout', {
+      tenant: 't-1',
+      body: { plan: 'pro' },
+    });
+
+    expect(res.url).toBe('https://checkout.stripe.test/1');
+    expect(reauth).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${BILLING_URL}/v1/billing/checkout`);
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      headers: expect.objectContaining({
+        authorization: 'Bearer fresh-jwt',
+        'x-tenant-id': 't-1',
+      }),
+    });
   });
 });

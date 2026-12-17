@@ -13,12 +13,13 @@ en [docs/adr](docs/adr/README.md); léelos antes de proponer cambios de arquitec
 | `crates/telemetry`   | `taut-telemetry`: `init()` instala logs JSON con `trace_id` y el recorder de Prometheus |
 | `crates/db`          | `taut-db`: `connect`, `migrate` (migraciones embebidas de `migrations/`), `ping`, y RLS: `restricted`, `begin_tenant`, `begin_system` |
 | `crates/http`        | `taut-http`: `AppError`, extractores `Json`/`Path`/`Query`, routers de `/health`, `/ready`, `/metrics`, `layers::apply`, `serve` |
-| `crates/model`       | `taut-model`: tipos de dominio compartidos (`MonitorKind`, `MonitorStatus`, eventos del bus, reglas de red) sin I/O |
+| `crates/model`       | `taut-model`: tipos de dominio compartidos (`MonitorKind`, `MonitorStatus`, `Plan`, `SubscriptionStatus`, eventos del bus, reglas de red) sin I/O |
 | `crates/bus`         | `taut-bus`: NATS JetStream; `Bus::connect`, `publish` con `trace_id` en cabecera, `consume` para consumidores durables |
 | `crates/net`         | `taut-net`: `guarded_client()`, cliente reqwest que rechaza direcciones internas (checks y webhooks) |
 | `crates/identity`    | `taut-identity`: `KeyPair` (firma Ed25519, JWKS), `Verifier`, `Claims`, tokens opacos, API keys y firma de webhooks (`webhook::sign`/`verify`); sin I/O |
 | `services/api`       | `taut-api`: `lib.rs` construye el `Router` (`app()`), `main.rs` lo arranca; tests en `tests/` |
 | `services/auth`      | `taut-auth`: registro, verificación, login, 2FA (`mfa.rs`: TOTP cifrado, códigos de respaldo), sesiones (Redis), reautenticación, recuperación y `/.well-known/jwks.json`; captcha Turnstile en `captcha.rs`; publica `users.*` |
+| `services/billing`   | `taut-billing`: pseudo-facturación en Stripe Test Mode (Checkout, Customer Portal, webhooks firmados con `Stripe-Signature`, medidores de uso y correos por `tenants.billing_*`), con fallback limpio si faltan claves |
 | `services/scheduler` | `taut-scheduler`: líder por lock en Redis; publica `checks.requested` y evalúa heartbeats |
 | `services/checker`   | `taut-checker`: consume `checks.requested`, un módulo por tipo en `src/checks/`, publica `checks.completed` |
 | `services/incidents` | `taut-incidents`: guarda `checks.completed`, máquina de estados (`state.rs`), publica `incidents.*` |
@@ -40,8 +41,9 @@ Usa siempre las recetas de `just` (`just --list`); no inventes comandos equivale
 - `just up` levanta la infraestructura local; los tests de integración la necesitan.
 - `just check` es lo que corre CI: formato, clippy, oxlint, svelte-check, tests, cargo-deny,
   build del frontend. Tiene que estar en verde antes de dar algo por terminado.
-- `just dev` y `just web` corren la api y el frontend; `just workers` corre scheduler, checker,
-  incidents, notifier y status-bff juntos y `just run <servicio>` uno solo en su puerto;
+- `just dev` y `just web` corren la api y el frontend; `just workers` corre auth, scheduler,
+  checker, incidents, notifier, status-bff y billing juntos y `just run <servicio>` uno solo en su
+  puerto;
   `just migrate-add <name>` crea migraciones; `just sqlx-prepare` regenera `.sqlx/` contra una base
   vacía (con la base de desarrollo la inferencia de nulabilidad cambia y CI falla).
 - Pruebas de carga: `just loadtest-up`, `just loadtest-seed`, `just loadtest <escenario>`

@@ -13,6 +13,7 @@ const SECTIONS: Record<string, [group: string, label: string]> = {
   '/channels': ['Monitoreo', 'Canales'],
   '/settings/members': ['Organización', 'Miembros'],
   '/settings/tenant': ['Organización', 'Ajustes'],
+  '/settings/billing': ['Organización', 'Facturación'],
   '/settings/api-keys': ['Organización', 'API keys'],
   '/settings/profile': ['Cuenta', 'Perfil'],
   '/settings/security': ['Cuenta', 'Seguridad'],

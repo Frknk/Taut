@@ -66,13 +66,13 @@ dev:
 run svc:
     TAUT_HTTP__ADDR=0.0.0.0:$(just port {{svc}}) cargo run -p taut-{{svc}}
 
-# Corre juntos los servicios que no son la api (auth, scheduler, checker, incidents, notifier y
-# status-bff); Ctrl-C los detiene
+# Corre juntos los servicios que no son la api (auth, scheduler, checker, incidents, notifier,
+# status-bff y billing); Ctrl-C los detiene
 workers:
-    cargo build -p taut-auth -p taut-scheduler -p taut-checker -p taut-incidents -p taut-notifier -p taut-status-bff
+    cargo build -p taut-auth -p taut-scheduler -p taut-checker -p taut-incidents -p taut-notifier -p taut-status-bff -p taut-billing
     target_dir=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory); \
     trap 'kill 0' EXIT; \
-    for svc in auth scheduler checker incidents notifier status-bff; do \
+    for svc in auth scheduler checker incidents notifier status-bff billing; do \
       TAUT_HTTP__ADDR=0.0.0.0:$(just port $svc) "$target_dir/debug/taut-$svc" & \
     done; \
     wait
@@ -82,7 +82,7 @@ workers:
 port svc:
     @case {{svc}} in \
       api) echo 8080 ;; scheduler) echo 8081 ;; checker) echo 8082 ;; incidents) echo 8083 ;; \
-      notifier) echo 8084 ;; status-bff) echo 8085 ;; auth) echo 8086 ;; \
+      notifier) echo 8084 ;; status-bff) echo 8085 ;; auth) echo 8086 ;; billing) echo 8087 ;; \
       *) echo "servicio desconocido: {{svc}}" >&2; exit 1 ;; \
     esac
 

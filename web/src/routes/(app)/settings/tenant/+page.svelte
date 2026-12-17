@@ -11,7 +11,7 @@
   import { confirmsDeletion, tenantNameError } from '#lib/invite-form.js';
   import { selectedTenant } from '#lib/tenant.svelte.js';
   import type { Tenant } from '#lib/types.js';
-  import { fieldError, help, input, label } from '#lib/ui.js';
+  import { fieldError, help, input, label, link } from '#lib/ui.js';
 
   const current = $derived(selectedTenant.current);
   const isOwner = $derived(selectedTenant.isOwner);
@@ -164,7 +164,8 @@
       </div>
     </dl>
     <p class="mt-4 text-sm text-subtle">
-      Todavía no hay facturación: un administrador cambia el plan.
+      Consulta el uso actual o cambia de plan en
+      <a class={link} href={resolve('/(app)/settings/billing')}>Facturación</a>.
     </p>
   </LayerCard>
 {/if}

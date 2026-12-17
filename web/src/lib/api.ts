@@ -13,6 +13,11 @@ export const AUTH_URL: string = (
   (import.meta.env.PUBLIC_AUTH_URL as string | undefined) ?? 'http://localhost:8086'
 ).replace(/\/$/, '');
 
+/** Base URL of taut-billing (Stripe Test Mode checkout and portal), from `PUBLIC_BILLING_URL`. */
+export const BILLING_URL: string = (
+  (import.meta.env.PUBLIC_BILLING_URL as string | undefined) ?? 'http://localhost:8087'
+).replace(/\/$/, '');
+
 /** Failure of an API call: HTTP status (0 when the API was unreachable) and error code. */
 export class ApiError extends Error {
   readonly status: number;
@@ -115,20 +120,15 @@ async function reauthenticated(error: unknown): Promise<boolean> {
   );
 }
 
-/**
- * Calls taut-api as the signed-in user and returns the parsed JSON body (`undefined` for
- * `204 No Content`). A `401` triggers one refresh and one retry; if the refresh fails the
- * session handlers take over (back to the login page). A `403 reauth_required` asks the
- * user to confirm their password and retries once with the renewed token.
- */
-export async function request<T>(
+async function authedRequest<T>(
+  base: string,
   method: Method,
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  let response = await call(API_URL, method, path, options, auth?.getToken() ?? null, 'omit');
+  let response = await call(base, method, path, options, auth?.getToken() ?? null, 'omit');
   if (response.status === 401 && auth && (await auth.refresh())) {
-    response = await call(API_URL, method, path, options, auth.getToken(), 'omit');
+    response = await call(base, method, path, options, auth.getToken(), 'omit');
   }
   if (response.status === 401) auth?.onSignedOut();
   try {
@@ -136,10 +136,29 @@ export async function request<T>(
   } catch (error) {
     if (error instanceof ApiError && error.code === 'not_a_member') auth?.onNotMember();
     if (await reauthenticated(error)) {
-      return parse<T>(await call(API_URL, method, path, options, auth?.getToken() ?? null, 'omit'));
+      return parse<T>(await call(base, method, path, options, auth?.getToken() ?? null, 'omit'));
     }
     throw error;
   }
+}
+
+/**
+ * Calls taut-api as the signed-in user and returns the parsed JSON body (`undefined` for
+ * `204 No Content`). A `401` triggers one refresh and one retry; if the refresh fails the
+ * session handlers take over (back to the login page). A `403 reauth_required` asks the
+ * user to confirm their password and retries once with the renewed token.
+ */
+export function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+  return authedRequest<T>(API_URL, method, path, options);
+}
+
+/** Calls taut-billing as the signed-in user, sharing token refresh and step-up reauth. */
+export function billingRequest<T>(
+  method: Method,
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  return authedRequest<T>(BILLING_URL, method, path, options);
 }
 
 /**
@@ -181,6 +200,8 @@ export function describeError(error: unknown): string {
       return 'Confirma tu contraseña para hacer esto.';
     case 'captcha_failed':
       return 'No pudimos comprobar que eres una persona; vuelve a intentarlo.';
+    case 'paid_plan_limit_reached':
+      return 'Se alcanzó el cupo máximo de organizaciones de pago en este entorno de prueba.';
     case 'too_many_requests':
       return error.retryAfter
         ? `Demasiados intentos; espera ${describeWait(error.retryAfter)} y vuelve a probar.`

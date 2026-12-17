@@ -23,6 +23,12 @@ describe('Landing', () => {
     await expect
       .element(page.getByText('Caída de 3 min, resuelta.'), { timeout: 5000 })
       .toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: 'Planes pensados para crecer contigo' }))
+      .toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Free' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Pro' })).toBeVisible();
+    await expect.element(page.getByRole('heading', { name: 'Business' })).toBeVisible();
     await expectAccessible();
   });
 });

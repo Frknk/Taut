@@ -188,6 +188,26 @@ services:
       api:
         condition: service_started
 
+  billing:
+    profiles: ["app"]
+    build:
+      context: .
+      args: { SERVICE: billing, GIT_SHA: "${GIT_SHA:-dev}" }
+    environment:
+      <<: *taut-env
+      TAUT_HTTP__CORS_ORIGINS: http://localhost:5173
+      TAUT_DATABASE__MIGRATE_ON_START: "false"
+      TAUT_BILLING__STRIPE_SECRET_KEY: ${TAUT_BILLING__STRIPE_SECRET_KEY:-}
+      TAUT_BILLING__STRIPE_WEBHOOK_SECRET: ${TAUT_BILLING__STRIPE_WEBHOOK_SECRET:-}
+      TAUT_BILLING__STRIPE_PRICE_PRO: ${TAUT_BILLING__STRIPE_PRICE_PRO:-}
+      TAUT_BILLING__STRIPE_PRICE_BUSINESS: ${TAUT_BILLING__STRIPE_PRICE_BUSINESS:-}
+    ports:
+      - "8087:8080"
+    depends_on:
+      <<: *taut-deps
+      api:
+        condition: service_started
+
   # Observabilidad local: Prometheus scrapea los servicios (infra/observability/prometheus.yml) y
   # recibe las métricas de k6 por remote write; Grafana en http://localhost:3000, sin login (solo
   # dev), con los tableros de infra/observability/grafana/dashboards.

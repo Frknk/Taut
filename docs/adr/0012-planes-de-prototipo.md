@@ -1,6 +1,6 @@
 # ADR 0012: Planes free, pro y business sin facturación
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado (flujo de cambio de plan ampliado por [ADR 0017](0017-servicio-billing-stripe-test-mode.md))
 - **Fecha:** 2026-10-19
 
 ## Contexto
@@ -49,6 +49,7 @@ Las peticiones son por minuto y por organización.
 - Un business lleno (200 monitores a 30 s) genera 6,7 chequeos/s. Con el techo cómodo actual del
   checker caben unos 100 así; el arreglo de `taut_bus::consume` y el HPA de la semana 8 suben ese
   número.
-- Cuando entre la facturación, el cambio de plan pasará de la receta a ese flujo. Las cuotas y
-  `limits` no cambian.
+- Cuando entra la facturación ([ADR 0017](0017-servicio-billing-stripe-test-mode.md)), el cambio
+  de plan pasa al flujo de Stripe Test Mode (`taut-billing`), manteniendo `just tenant-plan` para
+  desarrollo. Las cuotas y `limits` no cambian.
 - Los escenarios de carga siguen sembrando organizaciones `free`.

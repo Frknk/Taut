@@ -31,6 +31,11 @@
       text: `Plan y nombre de ${org}, salir de ella o eliminarla.`,
     },
     {
+      href: resolve('/(app)/settings/billing'),
+      title: 'Facturación',
+      text: `Plan, cuotas y suscripción en Stripe de ${org}.`,
+    },
+    {
       href: resolve('/(app)/settings/api-keys'),
       title: 'API keys',
       text: `Claves para usar la API de monitores e incidentes de ${org} desde scripts.`,

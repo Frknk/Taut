@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::MonitorKind;
+use crate::{MonitorKind, Plan};
 
 /// Subjects of every event, grouped by stream.
 pub mod subjects {
@@ -42,6 +42,10 @@ pub mod subjects {
     pub const USERS_ALL: &str = "users.>";
     /// An owner invited someone to a tenant ([`super::AccountEmail`]).
     pub const TENANTS_MEMBER_INVITED: &str = "tenants.member_invited";
+    /// A tenant's commercial plan changed via billing ([`super::AccountEmail`]).
+    pub const TENANTS_BILLING_PLAN_CHANGED: &str = "tenants.billing_plan_changed";
+    /// A subscription renewal payment failed ([`super::AccountEmail`]).
+    pub const TENANTS_BILLING_PAYMENT_FAILED: &str = "tenants.billing_payment_failed";
     /// Wildcard for every tenant event.
     pub const TENANTS_ALL: &str = "tenants.>";
 }
@@ -205,6 +209,42 @@ pub enum AccountEmail {
         /// When the invitation stops working.
         expires_at: DateTime<Utc>,
     },
+    /// A tenant's plan changed through billing ([`subjects::TENANTS_BILLING_PLAN_CHANGED`]).
+    BillingPlanChanged {
+        /// Trace id of the webhook request.
+        trace_id: String,
+        /// Owner recipient address.
+        to: String,
+        /// Tenant whose plan changed.
+        tenant_id: Uuid,
+        /// Display name of the tenant.
+        tenant_name: String,
+        /// New commercial plan.
+        plan: Plan,
+        /// End of the current billing period, if subscribed.
+        current_period_end: Option<DateTime<Utc>>,
+        /// Panel URL of the billing page.
+        billing_link: String,
+        /// Whether Stripe Test Mode produced this event.
+        test_mode: bool,
+    },
+    /// A renewal payment failed ([`subjects::TENANTS_BILLING_PAYMENT_FAILED`]).
+    BillingPaymentFailed {
+        /// Trace id of the webhook request.
+        trace_id: String,
+        /// Owner recipient address.
+        to: String,
+        /// Tenant whose payment failed.
+        tenant_id: Uuid,
+        /// Display name of the tenant.
+        tenant_name: String,
+        /// Active commercial plan kept during the grace period.
+        plan: Plan,
+        /// Panel URL of the billing page.
+        billing_link: String,
+        /// Whether Stripe Test Mode produced this event.
+        test_mode: bool,
+    },
 }
 
 impl AccountEmail {
@@ -215,6 +255,8 @@ impl AccountEmail {
             Self::PasswordResetRequested { .. } => subjects::USERS_PASSWORD_RESET_REQUESTED,
             Self::AlreadyRegistered { .. } => subjects::USERS_ALREADY_REGISTERED,
             Self::MemberInvited { .. } => subjects::TENANTS_MEMBER_INVITED,
+            Self::BillingPlanChanged { .. } => subjects::TENANTS_BILLING_PLAN_CHANGED,
+            Self::BillingPaymentFailed { .. } => subjects::TENANTS_BILLING_PAYMENT_FAILED,
         }
     }
 
@@ -224,7 +266,9 @@ impl AccountEmail {
             Self::VerificationRequested { to, .. }
             | Self::PasswordResetRequested { to, .. }
             | Self::AlreadyRegistered { to, .. }
-            | Self::MemberInvited { to, .. } => to,
+            | Self::MemberInvited { to, .. }
+            | Self::BillingPlanChanged { to, .. }
+            | Self::BillingPaymentFailed { to, .. } => to,
         }
     }
 
@@ -234,7 +278,9 @@ impl AccountEmail {
             Self::VerificationRequested { trace_id, .. }
             | Self::PasswordResetRequested { trace_id, .. }
             | Self::AlreadyRegistered { trace_id, .. }
-            | Self::MemberInvited { trace_id, .. } => trace_id,
+            | Self::MemberInvited { trace_id, .. }
+            | Self::BillingPlanChanged { trace_id, .. }
+            | Self::BillingPaymentFailed { trace_id, .. } => trace_id,
         }
     }
 }

@@ -34,6 +34,16 @@
 			import upstream
 		}
 	}
+	handle /v1/billing* {
+		reverse_proxy billing:8080 {
+			import upstream
+		}
+	}
+	handle /v1/webhooks/stripe {
+		reverse_proxy billing:8080 {
+			import upstream
+		}
+	}
 	handle /v1/* {
 		reverse_proxy api:8080 {
 			import upstream
@@ -60,10 +70,10 @@
 	}
 }
 
-# Métricas de los 7 servicios, solo en 127.0.0.1 de vps-edge (se leen por túnel SSH).
-# api, auth y status-bff son locales; los 4 workers se consultan en el nodo Data por la VCN.
+# Métricas de los 8 servicios, solo en 127.0.0.1 de vps-edge (se leen por túnel SSH).
+# api, auth, status-bff y billing son locales; los 4 workers se consultan en el nodo Data por la VCN.
 :9100 {
-	@local path_regexp svc ^/(api|auth|status-bff)$
+	@local path_regexp svc ^/(api|auth|status-bff|billing)$
 	handle @local {
 		rewrite * /metrics
 		reverse_proxy {re.svc.1}:8080

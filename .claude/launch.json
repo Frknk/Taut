@@ -74,6 +74,15 @@
         "status-bff"
       ],
       "port": 8085
+    },
+    {
+      "name": "billing",
+      "runtimeExecutable": "just",
+      "runtimeArgs": [
+        "run",
+        "billing"
+      ],
+      "port": 8087
     }
   ]
 }

@@ -96,6 +96,24 @@ services:
       redis: { condition: service_healthy }
       api: { condition: service_started }
 
+  billing:
+    <<: *svc
+    image: ghcr.io/frknk/taut-billing:${TAG:-main}
+    environment:
+      <<: *edge-env
+      TAUT_DATABASE__MIGRATE_ON_START: "false"
+      TAUT_DATABASE__MAX_CONNECTIONS: "2"
+      TAUT_BILLING__STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      TAUT_BILLING__STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      TAUT_BILLING__STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
+      TAUT_BILLING__STRIPE_PRICE_BUSINESS: ${STRIPE_PRICE_BUSINESS:-}
+      TAUT_BILLING__MAX_PAID_TENANTS: ${BILLING_MAX_PAID_TENANTS:-10}
+      TAUT_BILLING__RATE_LIMIT_PER_MINUTE: ${BILLING_RATE_LIMIT_PER_MINUTE:-5}
+    mem_limit: 64m
+    depends_on:
+      redis: { condition: service_healthy }
+      api: { condition: service_started }
+
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped

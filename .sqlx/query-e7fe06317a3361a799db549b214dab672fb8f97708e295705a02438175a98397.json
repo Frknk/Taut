@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT stripe_customer_id,\n               stripe_subscription_id,\n               status AS \"status: SubscriptionStatus\",\n               cancel_at_period_end,\n               current_period_end\n        FROM tenant_subscriptions\n        WHERE tenant_id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stripe_customer_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant_subscriptions",
+            "name": "stripe_customer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stripe_subscription_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant_subscriptions",
+            "name": "stripe_subscription_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status: SubscriptionStatus",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant_subscriptions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "cancel_at_period_end",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tenant_subscriptions",
+            "name": "cancel_at_period_end"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "current_period_end",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tenant_subscriptions",
+            "name": "current_period_end"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e7fe06317a3361a799db549b214dab672fb8f97708e295705a02438175a98397"
+}

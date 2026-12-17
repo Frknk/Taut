@@ -224,6 +224,49 @@ impl AuthSettings {
     }
 }
 
+/// Billing service settings (Stripe Test Mode). When empty, billing runs in fallback mode:
+/// quotas and current usage still render, while Checkout and Customer Portal remain disabled.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BillingSettings {
+    /// Stripe secret key (`sk_test_...`). Live keys (`sk_live_...`) are rejected at startup.
+    pub stripe_secret_key: String,
+    /// Stripe webhook signing secret (`whsec_...`) used to verify `Stripe-Signature`.
+    pub stripe_webhook_secret: String,
+    /// Stripe Price ID for the Pro monthly plan (`price_...`).
+    pub stripe_price_pro: String,
+    /// Stripe Price ID for the Business monthly plan (`price_...`).
+    pub stripe_price_business: String,
+    /// Base URL of the Stripe API; tests point it at a local mock server.
+    pub stripe_api_url: String,
+    /// Maximum number of paid (`pro` or `business`) organizations allowed (`0` = unlimited).
+    pub max_paid_tenants: u64,
+    /// Maximum Checkout or Portal session creations per tenant per minute (`0` = unlimited).
+    pub rate_limit_per_minute: u64,
+}
+
+impl BillingSettings {
+    /// Whether all required Stripe Test Mode credentials and price IDs are present.
+    pub fn is_configured(&self) -> bool {
+        !self.stripe_secret_key.trim().is_empty()
+            && !self.stripe_webhook_secret.trim().is_empty()
+            && !self.stripe_price_pro.trim().is_empty()
+            && !self.stripe_price_business.trim().is_empty()
+    }
+
+    /// Whether any of the Stripe settings has been filled in (used to catch partial configs).
+    pub fn has_any_stripe_setting(&self) -> bool {
+        !self.stripe_secret_key.trim().is_empty()
+            || !self.stripe_webhook_secret.trim().is_empty()
+            || !self.stripe_price_pro.trim().is_empty()
+            || !self.stripe_price_business.trim().is_empty()
+    }
+
+    /// Whether Stripe runs in test mode (`sk_test_...` or unconfigured fallback).
+    pub fn is_test_mode(&self) -> bool {
+        !self.is_configured() || self.stripe_secret_key.trim().starts_with("sk_test_")
+    }
+}
+
 /// Complete configuration of a service.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -249,6 +292,8 @@ pub struct Settings {
     pub notifier: NotifierSettings,
     /// Auth service.
     pub auth: AuthSettings,
+    /// Billing service.
+    pub billing: BillingSettings,
 }
 
 impl Default for Settings {
@@ -307,6 +352,15 @@ impl Default for Settings {
                 turnstile_secret: String::new(),
                 turnstile_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify"
                     .to_owned(),
+            },
+            billing: BillingSettings {
+                stripe_secret_key: String::new(),
+                stripe_webhook_secret: String::new(),
+                stripe_price_pro: String::new(),
+                stripe_price_business: String::new(),
+                stripe_api_url: "https://api.stripe.com".to_owned(),
+                max_paid_tenants: 0,
+                rate_limit_per_minute: 5,
             },
         }
     }
@@ -524,5 +578,35 @@ mod tests {
             ..Settings::default().http
         };
         assert_eq!(http.cors_origins(), vec!["http://a.test", "http://b.test"]);
+    }
+
+    #[test]
+    fn billing_defaults_and_overrides_work() {
+        Jail::expect_with(|jail| {
+            jail.clear_env();
+            let settings = extract()?;
+            assert!(!settings.billing.is_configured());
+            assert!(!settings.billing.has_any_stripe_setting());
+            assert!(settings.billing.is_test_mode());
+            assert_eq!(settings.billing.stripe_api_url, "https://api.stripe.com");
+            assert_eq!(settings.billing.max_paid_tenants, 0);
+            assert_eq!(settings.billing.rate_limit_per_minute, 5);
+
+            jail.set_env("TAUT_BILLING__STRIPE_SECRET_KEY", "sk_test_123");
+            jail.set_env("TAUT_BILLING__STRIPE_WEBHOOK_SECRET", "whsec_123");
+            jail.set_env("TAUT_BILLING__STRIPE_PRICE_PRO", "price_pro");
+            jail.set_env("TAUT_BILLING__STRIPE_PRICE_BUSINESS", "price_biz");
+            jail.set_env("TAUT_BILLING__STRIPE_API_URL", "http://127.0.0.1:9999");
+            jail.set_env("TAUT_BILLING__MAX_PAID_TENANTS", "10");
+            jail.set_env("TAUT_BILLING__RATE_LIMIT_PER_MINUTE", "3");
+            let configured = extract()?;
+            assert!(configured.billing.is_configured());
+            assert!(configured.billing.has_any_stripe_setting());
+            assert!(configured.billing.is_test_mode());
+            assert_eq!(configured.billing.stripe_api_url, "http://127.0.0.1:9999");
+            assert_eq!(configured.billing.max_paid_tenants, 10);
+            assert_eq!(configured.billing.rate_limit_per_minute, 3);
+            Ok(())
+        });
     }
 }

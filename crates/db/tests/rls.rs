@@ -8,7 +8,7 @@ use sqlx::{AssertSqlSafe, Executor, PgPool, Postgres};
 use uuid::Uuid;
 
 /// The tables row-level security protects, `tenants` first.
-const TENANT_TABLES: [&str; 10] = [
+const TENANT_TABLES: [&str; 11] = [
     "tenants",
     "memberships",
     "invitations",
@@ -19,6 +19,7 @@ const TENANT_TABLES: [&str; 10] = [
     "incidents",
     "alert_channels",
     "notification_deliveries",
+    "tenant_subscriptions",
 ];
 
 /// A tenant with one row in every tenant table; returns its id.
@@ -47,6 +48,7 @@ async fn seed(pool: &PgPool, slug: &str) -> Uuid {
          VALUES ($6, $1, 'Ops', 'email', '{\"to\": \"ops@taut.test\"}')",
         "INSERT INTO notification_deliveries (incident_id, channel_id, event, tenant_id, status)
          VALUES ($4, $6, 'opened', $1, 'sent')",
+        "INSERT INTO tenant_subscriptions (tenant_id) VALUES ($1)",
     ];
     for statement in statements {
         sqlx::query(statement)

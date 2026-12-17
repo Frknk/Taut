@@ -22,6 +22,8 @@ scrape_configs:
         labels: { service: notifier }
       - targets: ["status-bff:8080"]
         labels: { service: status-bff }
+      - targets: ["billing:8080"]
+        labels: { service: billing }
 
   - job_name: postgres
     static_configs:

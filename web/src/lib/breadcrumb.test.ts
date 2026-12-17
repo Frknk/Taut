@@ -9,6 +9,10 @@ describe('crumbsFor', () => {
       { label: 'Organización' },
       { label: 'Miembros' },
     ]);
+    expect(crumbsFor('/settings/billing', null)).toEqual([
+      { label: 'Organización' },
+      { label: 'Facturación' },
+    ]);
     expect(crumbsFor('/settings/security', null)).toEqual([
       { label: 'Cuenta' },
       { label: 'Seguridad' },

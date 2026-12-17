@@ -3,14 +3,18 @@
   import { resolve } from '$app/paths';
   import ArrowRightIcon from 'phosphor-svelte/lib/ArrowRightIcon';
   import BellRingingIcon from 'phosphor-svelte/lib/BellRingingIcon';
+  import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
   import GlobeIcon from 'phosphor-svelte/lib/GlobeIcon';
   import PulseIcon from 'phosphor-svelte/lib/PulseIcon';
   import SirenIcon from 'phosphor-svelte/lib/SirenIcon';
 
+  import Badge from '#lib/components/Badge.svelte';
   import Button from '#lib/components/Button.svelte';
   import Logo from '#lib/components/Logo.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { perMinute } from '#lib/format.js';
   import { prefersReducedMotion } from '#lib/motion.js';
+  import { PUBLIC_PLANS, formatMonthlyPrice } from '#lib/plans.js';
   import type { MonitorStatus } from '#lib/types.js';
   import { focusRing } from '#lib/ui.js';
 
@@ -237,6 +241,82 @@
           </li>
         {/each}
       </ul>
+    </section>
+
+    <section class="mx-auto max-w-5xl px-6 pb-20" aria-labelledby="plans">
+      <div class="mx-auto max-w-2xl text-center">
+        <h2 id="plans" class="text-2xl font-semibold text-strong sm:text-3xl">
+          Planes pensados para crecer contigo
+        </h2>
+        <p class="mt-2 text-sm text-subtle">
+          Empieza gratis sin tarjeta. Cambia de plan o cancela en cualquier momento desde el panel
+          con Stripe Test Mode.
+        </p>
+      </div>
+      <div class="mt-8 grid gap-4 lg:grid-cols-3">
+        {#each PUBLIC_PLANS as entry (entry.plan)}
+          <div
+            class={[
+              'flex flex-col justify-between rounded-lg bg-base px-5 py-4 ring',
+              entry.highlighted ? 'ring-brand' : 'ring-hairline',
+            ]}
+          >
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-base font-semibold text-strong">{entry.name}</h3>
+                {#if entry.highlighted}
+                  <Badge tone="inverted">Popular</Badge>
+                {/if}
+              </div>
+              <p class="mt-1 text-2xl font-semibold text-strong tabular-nums">
+                {formatMonthlyPrice(entry.monthly_price_usd_cents)}
+              </p>
+              <p class="mt-1 text-sm text-subtle">{entry.tagline}</p>
+              <ul class="mt-4 space-y-2 text-sm text-default">
+                <li class="flex items-start gap-2">
+                  <span class="flex h-lh shrink-0 items-center text-success">
+                    <CheckIcon size={14} aria-hidden="true" />
+                  </span>
+                  <span>{entry.limits.monitors} monitores HTTP, keyword o TCP</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="flex h-lh shrink-0 items-center text-success">
+                    <CheckIcon size={14} aria-hidden="true" />
+                  </span>
+                  <span>{entry.limits.heartbeats} monitores heartbeat</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="flex h-lh shrink-0 items-center text-success">
+                    <CheckIcon size={14} aria-hidden="true" />
+                  </span>
+                  <span>{entry.limits.api_keys} API keys activas</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="flex h-lh shrink-0 items-center text-success">
+                    <CheckIcon size={14} aria-hidden="true" />
+                  </span>
+                  <span>{perMinute(entry.limits.panel_requests_per_minute)} en el panel</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="flex h-lh shrink-0 items-center text-success">
+                    <CheckIcon size={14} aria-hidden="true" />
+                  </span>
+                  <span>{perMinute(entry.limits.api_key_requests_per_minute)} por API key</span>
+                </li>
+              </ul>
+            </div>
+            <div class="mt-5 pt-2">
+              <Button
+                class="w-full"
+                variant={entry.highlighted ? 'primary' : 'secondary'}
+                href={resolve('/(auth)/register')}
+              >
+                {entry.plan === 'free' ? 'Empezar gratis' : `Probar ${entry.name}`}
+              </Button>
+            </div>
+          </div>
+        {/each}
+      </div>
     </section>
   </main>
 

@@ -3,8 +3,50 @@
 export type MonitorKind = 'http' | 'keyword' | 'tcp' | 'heartbeat';
 export type MonitorStatus = 'pending' | 'up' | 'down' | 'paused';
 
-/** Commercial plan of a tenant; assigned by an operator while there is no billing. */
+/** Commercial plan of a tenant. */
 export type Plan = 'free' | 'pro' | 'business';
+
+export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete';
+
+/** Resource usage against plan quotas (`GET /v1/billing`). */
+export interface BillingUsage {
+  monitors: number;
+  heartbeats: number;
+  api_keys: number;
+}
+
+/** Sanitized Stripe subscription summary (`GET /v1/billing`). */
+export interface BillingSubscription {
+  status: SubscriptionStatus;
+  cancel_at_period_end: boolean;
+  current_period_end: string | null;
+  has_customer: boolean;
+  has_subscription: boolean;
+}
+
+/** One plan option returned by `GET /v1/billing`. */
+export interface PlanCatalogEntry {
+  plan: Plan;
+  monthly_price_usd_cents: number;
+  limits: PlanLimits;
+  checkout_available: boolean;
+}
+
+/** Full billing overview for a tenant (`GET /v1/billing`). */
+export interface BillingOverview {
+  billing_enabled: boolean;
+  test_mode: boolean;
+  plan: Plan;
+  limits: PlanLimits;
+  usage: BillingUsage;
+  subscription: BillingSubscription | null;
+  plans: PlanCatalogEntry[];
+}
+
+/** Hosted Stripe redirect URL (`POST /v1/billing/checkout` and `/portal`). */
+export interface BillingRedirect {
+  url: string;
+}
 
 /** What a plan allows (`limits` of a tenant in `GET /v1/tenants`). */
 export interface PlanLimits {

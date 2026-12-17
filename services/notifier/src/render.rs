@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
+use taut_model::Plan;
 use taut_model::events::{AccountEmail, IncidentChanged};
 
 /// An alert rendered for every channel kind.
@@ -207,6 +208,27 @@ pub fn account_email(email: &AccountEmail) -> Rendered {
             expires_at,
             ..
         } => member_invited_email(tenant_name, invited_by, role, link, *expires_at),
+        AccountEmail::BillingPlanChanged {
+            tenant_name,
+            plan,
+            current_period_end,
+            billing_link,
+            test_mode,
+            ..
+        } => billing_plan_changed_email(
+            tenant_name,
+            *plan,
+            *current_period_end,
+            billing_link,
+            *test_mode,
+        ),
+        AccountEmail::BillingPaymentFailed {
+            tenant_name,
+            plan,
+            billing_link,
+            test_mode,
+            ..
+        } => billing_payment_failed_email(tenant_name, *plan, billing_link, *test_mode),
     };
     Rendered {
         subject,
@@ -396,6 +418,135 @@ fn role_label(role: &str) -> &str {
         "owner" => "propietario",
         _ => "miembro",
     }
+}
+
+fn plan_label(plan: Plan) -> &'static str {
+    match plan {
+        Plan::Free => "Free",
+        Plan::Pro => "Pro",
+        Plan::Business => "Business",
+    }
+}
+
+fn billing_plan_changed_email(
+    tenant_name: &str,
+    plan: Plan,
+    current_period_end: Option<DateTime<Utc>>,
+    billing_link: &str,
+    test_mode: bool,
+) -> (String, String, String) {
+    let plan_name = plan_label(plan);
+    let subject = format!("[Taut] Plan de {tenant_name}: {plan_name}");
+    let renewal = current_period_end.map(format_time);
+    let mode_line = if test_mode {
+        "Entorno de prueba (Stripe Test Mode): no se realizó ningún cobro real.\n"
+    } else {
+        ""
+    };
+    let renewal_text = renewal
+        .as_deref()
+        .map_or_else(String::new, |date| format!("Próxima renovación: {date}\n"));
+    let text = format!(
+        "El plan de «{tenant_name}» cambió a {plan_name}.\n\n\
+         {renewal_text}{mode_line}\n\
+         Ver detalles de facturación: {billing_link}\n"
+    );
+    let preheader = format!("La organización {tenant_name} ahora está en el plan {plan_name}.");
+    let (dot, bg, border, fg, badge_title) = if plan == Plan::Free {
+        (
+            "#18181b",
+            "#f4f4f5",
+            "#e4e4e7",
+            "#18181b",
+            "Plan Actualizado",
+        )
+    } else {
+        ("#16a34a", "#f0fdf4", "#bbf7d0", "#15803d", "Plan Activado")
+    };
+    let mut rows = vec![
+        ("Organización", tenant_name, false),
+        ("Plan activo", plan_name, false),
+    ];
+    if let Some(date) = renewal.as_deref() {
+        rows.push(("Próxima renovación", date, false));
+    }
+    let test_callout = if test_mode {
+        expiry_callout("Entorno de prueba · Stripe Test Mode, sin cobros reales.")
+    } else {
+        String::new()
+    };
+    let body = format!(
+        r#"{banner}
+<h1 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 600; color: #09090b; letter-spacing: -0.3px;">
+  Plan actualizado a {plan_name}
+</h1>
+<p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">
+  La organización <strong>{tenant_escaped}</strong> ahora utiliza el plan <strong>{plan_name}</strong> con sus nuevas cuotas aplicadas de inmediato.
+</p>
+{details}
+{button}
+{test_callout}"#,
+        banner = status_banner(dot, bg, border, fg, badge_title),
+        tenant_escaped = escape_html(tenant_name),
+        details = detail_table(&rows),
+        button = primary_button(billing_link, "Ver facturación →"),
+    );
+    (subject, text, layout(&body, &preheader))
+}
+
+fn billing_payment_failed_email(
+    tenant_name: &str,
+    plan: Plan,
+    billing_link: &str,
+    test_mode: bool,
+) -> (String, String, String) {
+    let plan_name = plan_label(plan);
+    let subject = format!("[Taut] Problema con el pago de {tenant_name}");
+    let mode_line = if test_mode {
+        "Entorno de prueba (Stripe Test Mode): simulación de fallo de cobro.\n"
+    } else {
+        ""
+    };
+    let text = format!(
+        "No pudimos procesar el último cobro del plan {plan_name} de «{tenant_name}».\n\n\
+         Tu organización mantiene sus cuotas temporalmente mientras Stripe reintenta el pago.\n\
+         {mode_line}\n\
+         Actualiza tu método de pago aquí: {billing_link}\n"
+    );
+    let preheader =
+        format!("No pudimos procesar el cobro de {tenant_name}. Revisa tu método de pago.");
+    let test_callout = if test_mode {
+        expiry_callout("Entorno de prueba · Stripe Test Mode, sin cobros reales.")
+    } else {
+        String::new()
+    };
+    let body = format!(
+        r#"{banner}
+<h1 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 600; color: #09090b; letter-spacing: -0.3px;">
+  No pudimos procesar el pago de «{tenant_escaped}»
+</h1>
+<p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">
+  El último intento de cobro para el plan <strong>{plan_name}</strong> falló. Tus monitores y cuotas siguen activos temporalmente mientras Stripe reintenta el cobro.
+</p>
+{details}
+{button}
+{test_callout}"#,
+        banner = status_banner(
+            "#dc2626",
+            "#fef2f2",
+            "#fecaca",
+            "#b91c1c",
+            "Problema de Pago"
+        ),
+        tenant_escaped = escape_html(tenant_name),
+        details = detail_table(&[
+            ("Organización", tenant_name, false),
+            ("Plan actual", plan_name, false),
+            ("Estado", "Pago pendiente", false),
+        ]),
+        button = primary_button(billing_link, "Actualizar método de pago →"),
+    );
+    (subject, text, layout(&body, &preheader))
 }
 
 fn webhook_body(event_name: &str, event: &IncidentChanged, link: &str) -> Value {
@@ -796,5 +947,40 @@ mod tests {
             escape_html(r#"<script>alert("hello & 'bye'")</script>"#),
             "&lt;script&gt;alert(&quot;hello &amp; &#39;bye&#39;&quot;)&lt;/script&gt;"
         );
+    }
+
+    #[test]
+    fn billing_emails_render_plan_change_and_payment_failure() {
+        let period_end = DateTime::from_timestamp(1_792_210_680, 0).unwrap();
+        let changed = account_email(&AccountEmail::BillingPlanChanged {
+            trace_id: "trace".to_owned(),
+            to: "ceo@acme.test".to_owned(),
+            tenant_id: Uuid::nil(),
+            tenant_name: "Acme <Prod>".to_owned(),
+            plan: Plan::Pro,
+            current_period_end: Some(period_end),
+            billing_link: "http://panel.test/settings/billing".to_owned(),
+            test_mode: true,
+        });
+        assert_eq!(changed.subject, "[Taut] Plan de Acme <Prod>: Pro");
+        assert!(changed.text.contains("Stripe Test Mode"));
+        assert!(changed.text.contains("17/10/2026 04:18 UTC"));
+        assert!(changed.html.contains("Acme &lt;Prod&gt;"));
+        assert!(changed.html.contains("Ver facturación →"));
+
+        let failed = account_email(&AccountEmail::BillingPaymentFailed {
+            trace_id: "trace".to_owned(),
+            to: "ceo@acme.test".to_owned(),
+            tenant_id: Uuid::nil(),
+            tenant_name: "Acme".to_owned(),
+            plan: Plan::Business,
+            billing_link: "http://panel.test/settings/billing".to_owned(),
+            test_mode: false,
+        });
+        assert_eq!(failed.subject, "[Taut] Problema con el pago de Acme");
+        assert!(failed.text.contains("Business"));
+        assert!(failed.html.contains("Problema de Pago"));
+        assert!(failed.html.contains("Actualizar método de pago →"));
+        assert!(!failed.html.contains("Stripe Test Mode"));
     }
 }

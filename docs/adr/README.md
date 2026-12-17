@@ -36,3 +36,4 @@ después, y no se edita para cambiarla: una decisión nueva reemplaza a la anter
 | 0014 | [Correo de producción con OCI Email Delivery](0014-correo-oci-email-delivery.md) | Aceptado | 2026-10-27 |
 | 0015 | [Cloudflare como proxy delante de la VPS](0015-cloudflare-proxy.md) | Aceptado | 2026-12-01 |
 | 0016 | [Separación de producción en dos VPS Always Free de OCI](0016-separacion-en-dos-vps-oci.md) | Aceptado | 2026-12-16 |
+| 0017 | [Servicio `taut-billing` para pseudo-facturación con Stripe Test Mode](0017-servicio-billing-stripe-test-mode.md) | Aceptado | 2026-12-16 |
